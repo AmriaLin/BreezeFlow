@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"obrt/internal/bridge/qqsrc"
-	"obrt/internal/host/qq"
 	"obrt/internal/manager/permission"
 	"obrt/internal/model"
 	"obrt/internal/obs"
@@ -349,7 +348,7 @@ func (i *instance) Start(parent context.Context) error {
 
 	// autoInject=false keeps the control plane available without touching QQ.
 	// The panel inject action temporarily enables the capture path for this run.
-	if i.cfg.Source.Kind == "qq" && !i.cfg.Source.AutoInject && !qq.IsExternalInjectMode(i.cfg.Source.InjectMode) {
+	if i.cfg.Source.Kind == "qq" && !i.cfg.Source.AutoInject {
 		i.mu.Lock()
 		ctx, cancel := context.WithCancel(context.Background())
 		i.cancel = cancel
@@ -465,14 +464,15 @@ func (i *instance) startQQCapture(ctx context.Context) error {
 	go func() {
 		defer i.captureWG.Done()
 		defer func() {
-			if i.ep != nil {
-				_ = i.ep.Close()
-			}
 			i.mu.Lock()
+			ep := i.ep
 			i.captureCancel = nil
 			i.ep = nil
 			i.cfg.Source.PID = 0
 			i.mu.Unlock()
+			if ep != nil {
+				_ = ep.Close()
+			}
 			lnk.SetAttachedPID(0)
 			i.eng.SetOnline(false)
 		}()
@@ -535,7 +535,9 @@ func (i *instance) Stop(ctx context.Context) error {
 	i.running = false
 	cancel := i.cancel
 	captureCancel := i.captureCancel
+	ep := i.ep
 	i.captureCancel = nil
+	i.ep = nil
 	i.mu.Unlock()
 
 	if captureCancel != nil {
@@ -551,8 +553,8 @@ func (i *instance) Stop(ctx context.Context) error {
 	if i.ws != nil {
 		_ = i.ws.Stop(ctx)
 	}
-	if i.ep != nil {
-		_ = i.ep.Close()
+	if ep != nil {
+		_ = ep.Close()
 	}
 	i.lnk.detach()
 	i.wg.Wait()

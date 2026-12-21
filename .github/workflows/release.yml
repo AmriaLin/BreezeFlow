@@ -45,6 +45,18 @@ jobs:
       - name: frontend dependencies
         working-directory: web
         run: npm ci --no-audit --no-fund
+      - name: build goq core
+        env:
+          CGO_ENABLED: "1"
+        run: |
+          mkdir -p build
+          if [ "${{ matrix.arch }}" = "arm64" ]; then
+            sudo apt-get update
+            sudo apt-get install -y gcc-aarch64-linux-gnu
+            GOOS=linux GOARCH=arm64 CC=aarch64-linux-gnu-gcc go build -buildmode=c-shared -ldflags="-s -w" -o build/breeze_goq-arm64.so ./internal/goq
+          else
+            go build -buildmode=c-shared -ldflags="-s -w" -o build/breeze_goq-amd64.so ./internal/goq
+          fi
       - name: package
         env:
           BF_VERSION: ${{ inputs.tag || github.ref_name }}

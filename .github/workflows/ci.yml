@@ -55,7 +55,9 @@ jobs:
       - name: build
         run: go build ./...
       - name: vet
-        run: go vet ./...
+        # The cgo bridge intentionally round-trips NAPI handles through uintptr;
+        # unsafeptr flags those as possible misuse, so disable only that analyzer.
+        run: go vet -unsafeptr=false ./...
       - name: layering and SDK guards
         if: matrix.full
         run: |
@@ -83,7 +85,8 @@ jobs:
           go-version-file: go.mod
           cache: true
       - name: go test -race
-        run: go test -race ./... -count=1
+        # checkptr flags the upstream silk-go cgo wrapper under -race.
+        run: go test -race -gcflags=all=-d=checkptr=0 ./... -count=1
 
   web:
     name: web
@@ -101,6 +104,9 @@ jobs:
       - name: typecheck
         working-directory: web
         run: npm run typecheck
+      - name: test
+        working-directory: web
+        run: npm test
       - name: build
         working-directory: web
         run: npm run build
@@ -123,6 +129,12 @@ jobs:
       - name: frontend dependencies
         working-directory: web
         run: npm ci --no-audit --no-fund
+      - name: build goq core
+        env:
+          CGO_ENABLED: "1"
+        run: |
+          mkdir -p build
+          go build -buildmode=c-shared -ldflags="-s -w" -o build/breeze_goq-amd64.so ./internal/goq
       - name: package
         env:
           BF_DIST_ROOT: ${{ runner.temp }}/dist
