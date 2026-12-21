@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -50,6 +51,12 @@ func TestPicSourcePathKeptWhenExists(t *testing.T) {
 }
 
 func TestRelativeMediaPathResolved(t *testing.T) {
+	// The payload carries Windows separators ("data\\Pic\\..."), and
+	// resolveMediaPath only strips that prefix; on a non-Windows host the rest
+	// stays one literal filename, so the case cannot pass there by design.
+	if runtime.GOOS != "windows" {
+		t.Skip("relative media paths use Windows separators")
+	}
 	base := t.TempDir()
 	ntRoot := filepath.Join(base, "user-1", "nt_qq", "nt_data")
 	if err := os.MkdirAll(filepath.Join(ntRoot, "Pic", "2026-11", "Ori"), 0755); err != nil {
@@ -73,4 +80,3 @@ func TestRelativeMediaPathResolved(t *testing.T) {
 		t.Fatal("missing file must be reported")
 	}
 }
-

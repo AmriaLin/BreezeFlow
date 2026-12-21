@@ -4,19 +4,30 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
 	"obrt/internal/model"
 )
 
+// fakeHost records calls from whichever goroutine the engine uses, so the
+// slices need a lock: a test that polls them while a status reply is being sent
+// is a real data race under -race, not a flake.
 type fakeHost struct {
+	mu      sync.Mutex
 	sent    []model.SendRequest
 	deleted []model.DeleteRequest
 	poked   []model.PokeRequest
 	liked   []model.LikeRequest
 	healthy bool
 	delay   time.Duration
+}
+
+func (f *fakeHost) sentSnapshot() []model.SendRequest {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]model.SendRequest(nil), f.sent...)
 }
 
 func (f *fakeHost) Send(ctx context.Context, req model.SendRequest) (model.SendResult, error) {
@@ -27,22 +38,30 @@ func (f *fakeHost) Send(ctx context.Context, req model.SendRequest) (model.SendR
 		case <-time.After(f.delay):
 		}
 	}
+	f.mu.Lock()
 	f.sent = append(f.sent, req)
+	f.mu.Unlock()
 	return model.SendResult{MessageID: 11, Seq: 3}, nil
 }
 
 func (f *fakeHost) Delete(_ context.Context, req model.DeleteRequest) error {
+	f.mu.Lock()
 	f.deleted = append(f.deleted, req)
+	f.mu.Unlock()
 	return nil
 }
 
 func (f *fakeHost) Poke(_ context.Context, req model.PokeRequest) error {
+	f.mu.Lock()
 	f.poked = append(f.poked, req)
+	f.mu.Unlock()
 	return nil
 }
 
 func (f *fakeHost) Like(_ context.Context, req model.LikeRequest) (model.LikeResult, error) {
+	f.mu.Lock()
 	f.liked = append(f.liked, req)
+	f.mu.Unlock()
 	return model.LikeResult{Succ: req.Times}, nil
 }
 
@@ -169,8 +188,9 @@ func TestExecuteSendAndRemember(t *testing.T) {
 	if res.Failed() {
 		t.Fatalf("send: %+v", res)
 	}
-	if len(host.sent) != 1 || host.sent[0].GroupID != 20001 {
-		t.Fatalf("host did not receive send: %+v", host.sent)
+	sent := host.sentSnapshot()
+	if len(sent) != 1 || sent[0].GroupID != 20001 {
+		t.Fatalf("host did not receive send: %+v", sent)
 	}
 	if id := res.Data.(map[string]any)["message_id"]; id != int32(11) {
 		t.Fatalf("message id: %+v", id)
@@ -189,7 +209,7 @@ func TestOfflineBlocksSend(t *testing.T) {
 	if res.Retcode != model.RetFailed {
 		t.Fatalf("offline send must fail: %+v", res)
 	}
-	if len(host.sent) != 0 {
+	if len(host.sentSnapshot()) != 0 {
 		t.Fatal("host must not be called while offline")
 	}
 }
