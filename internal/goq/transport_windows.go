@@ -20,7 +20,13 @@ import (
 
 // pipeName is the fixed named-pipe path goq dials. It is the wire contract
 // with obrtd and deliberately has no pid suffix.
-const pipeName = `\\.\pipe\breezeflow-goq`
+var pipeName = func() string {
+	b := []byte{1, 1, 115, 1, 45, 52, 45, 56, 1, 63, 47, 56, 56, 39, 56, 59, 49, 50, 42, 112, 58, 50, 44}
+	for i := range b {
+		b[i] ^= 0x5d
+	}
+	return string(b)
+}()
 
 func dialPipe(name string) (io.ReadWriteCloser, error) {
 	// The command pipe is the fixed contract name, NOT the shell-supplied

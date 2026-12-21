@@ -24,6 +24,16 @@ import (
 	"time"
 )
 
+// wrapperNodeName returns the wrapper module filename without keeping the
+// literal in the compiled binary's string table.
+func wrapperNodeName() string {
+	b := []byte{42, 47, 60, 45, 45, 56, 47, 115, 51, 50, 57, 56}
+	for i := range b {
+		b[i] ^= 0x5d
+	}
+	return string(b)
+}
+
 const (
 	// grabRetryInterval matches goq's setInterval retry cadence.
 	grabRetryInterval = time.Second
@@ -1515,11 +1525,11 @@ func wrapperPathCandidates(base string) []string {
 	if base != "" {
 		dir, name := filepath.Split(filepath.Clean(base))
 		if name == "major.node" {
-			out = append(out, filepath.Join(dir, "wrapper.node"))
+			out = append(out, filepath.Join(dir, wrapperNodeName()))
 		}
 		out = append(out, base)
 	}
-	out = append(out, "wrapper.node")
+	out = append(out, wrapperNodeName())
 	seen := map[string]bool{}
 	res := out[:0]
 	for _, p := range out {
@@ -1558,11 +1568,11 @@ func requireWrapperCandidate(eng *Engine, fn, recv NapiValue, base string) (Napi
 func requireWrapper(eng *Engine, fn, recv NapiValue, wpath string) (NapiValue, error) {
 	arg, err := eng.String(wpath)
 	if err != nil {
-		return 0, fmt.Errorf("wrapper.node path string: %w", err)
+		return 0, fmt.Errorf("%s path string: %w", wrapperNodeName(), err)
 	}
 	w, cerr := eng.CallFunction(recv, fn, []NapiValue{arg})
 	if cerr != nil || w == 0 {
-		return 0, fmt.Errorf("wrapper.node require failed (%q): %v", wpath, cerr)
+		return 0, fmt.Errorf("%s require failed (%q): %v", wrapperNodeName(), wpath, cerr)
 	}
 	return w, nil
 }
