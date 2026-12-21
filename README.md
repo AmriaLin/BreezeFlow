@@ -2,7 +2,7 @@
 <img src="assets/duo_cut.png" alt="BreezeFlow character artwork" width="360" />
 <h1>BreezeFlow</h1>
 
-[![版本](https://img.shields.io/badge/版本-0.3.25-2563eb.svg)](VERSION) [![Go](https://img.shields.io/badge/Go-1.26-00ADD8.svg)](https://go.dev/) [![平台](https://img.shields.io/badge/平台-Windows%20x64%20%7C%20Linux%20amd64%20%7C%20Linux%20arm64-16a34a.svg)](#平台状态) [![OneBot](https://img.shields.io/badge/OneBot-v11-0ea5e9.svg)](docs/contract/onebot-api.md) [![许可证](https://img.shields.io/badge/许可证-PolyForm%20Noncommercial%201.0.0-f59e0b.svg)](LICENSE)
+[![版本](https://img.shields.io/badge/版本-0.3.25-2563eb.svg)](VERSION) [![Go](https://img.shields.io/badge/Go-1.26-00ADD8.svg)](https://go.dev/) [![平台](https://img.shields.io/badge/平台-Windows%20x64%20%7C%20Linux%20amd64%20%7C%20Linux%20arm64-16a34a.svg)](#平台状态) [![OneBot](https://img.shields.io/badge/OneBot-v11-0ea5e9.svg)](docs/contract/onebot-api.md) [![许可证](https://img.shields.io/badge/许可证-PolyForm%20Noncommercial%201.0.0-f59e0b.svg)](LICENSE) [![ci](https://github.com/MiniYv/BreezeFlow/actions/workflows/ci.yml/badge.svg)](https://github.com/MiniYv/BreezeFlow/actions/workflows/ci.yml)
 
 QQ NT 协议端运行时
 
@@ -109,6 +109,12 @@ scripts/package.*        发布包组装脚本
 start.sh                Linux 运行入口
 start.bat               Windows 运行入口
 ```
+
+## 构建与校验
+
+- `.github/workflows/ci.yml`：PR 上先校验改动的 `.go` 文件是否 gofmt（仓库里已有的格式债只提示、不拦），然后跑 `go build`、`go vet`、分层与 SDK 守卫、`go test ./...`、`-race`、前端 `tsc` 与 `vite build`，最后在 Linux 上完整打一次发布包，确认打包链路可用。
+- `.github/workflows/release.yml`：推送 `v*` 标签时构建 linux-amd64、linux-arm64、windows-amd64 三个包并创建 Release；Windows 包依赖 chocolatey 安装的 ffmpeg/ffprobe。
+- 本地等价入口仍是 `scripts/gate.ps1`（Windows）与 `scripts/package.sh`（Linux）。
 
 ## 参考与致谢
 
