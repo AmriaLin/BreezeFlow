@@ -99,8 +99,14 @@ if [ "$OS" = "linux" ]; then
     exit 1
   fi
   if [ -z "$goq" ]; then
-    echo "Linux release requires the goq core breeze_goq.so; refusing incomplete package" >&2
-    exit 1
+    # goq is public Go source; build it on demand instead of tracking a binary.
+    mkdir -p "$ROOT/build"
+    goq="$ROOT/build/breeze_goq-$ARCH.so"
+    if [ "$ARCH" = "arm64" ] && [ "$(uname -m)" != "aarch64" ] && [ -z "${CC:-}" ]; then
+      export CC=aarch64-linux-gnu-gcc
+    fi
+    echo "  building goq core: $goq"
+    CGO_ENABLED=1 GOOS=linux GOARCH="$ARCH" "$GO_BIN" build -buildmode=c-shared -ldflags "-s -w" -o "$goq" ./internal/goq
   fi
   case "$ARCH" in
     amd64) expected='ELF 64-bit.*x86-64' ;;
