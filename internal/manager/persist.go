@@ -51,6 +51,7 @@ func (m *Manager) persistServers(inst *instance) error {
 			// These two keys must match ServerConfig's json tags or the values are
 			// written under a name the loader never reads back.
 			"maxPayloadBytes": entry.spec.MaxPayload, "maxBodyBytes": entry.spec.MaxBody,
+			"readTimeoutSec": entry.spec.ReadTimeoutSec,
 		}
 		specs = append(specs, spec)
 		switch entry.spec.ID {
@@ -91,6 +92,7 @@ func (m *Manager) persistServers(inst *instance) error {
 				"port": primaryWS["port"], "path": primaryWS["path"],
 				"accessToken": primaryWS["accessToken"], "role": primaryWS["role"],
 				"maxPayloadBytes": primaryWS["maxPayloadBytes"],
+				"readTimeoutSec":  primaryWS["readTimeoutSec"],
 			}
 		}
 	}

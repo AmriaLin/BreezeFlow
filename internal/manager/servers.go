@@ -226,6 +226,7 @@ func startServer(inst *instance, entry *serverEntry) error {
 			AccessToken: entry.spec.Token, Role: entry.spec.Role,
 			MaxPayload:    entry.spec.MaxPayload,
 			MessageFormat: entry.spec.MessageFormat,
+			ReadTimeout:   wsReadTimeout(entry.spec.ReadTimeoutSec),
 		}, inst.eng, inst.log)
 		if err := srv.Start(); err != nil {
 			entry.status = "down"
@@ -242,6 +243,7 @@ func startServer(inst *instance, entry *serverEntry) error {
 			SelfID:        inst.cfg.UIN,
 			RetrySecond:   entry.spec.RetrySecond,
 			MessageFormat: entry.spec.MessageFormat,
+			ReadTimeout:   wsReadTimeout(entry.spec.ReadTimeoutSec),
 		}, inst.eng, inst.log)
 		if err := cl.Start(); err != nil {
 			entry.status = "down"
@@ -258,6 +260,20 @@ func startServer(inst *instance, entry *serverEntry) error {
 		entry.detail = "outbound client recorded"
 	}
 	return nil
+}
+
+// wsReadTimeout converts the configured second count into the transport's
+// duration. Zero has to mean "keep the default" and a negative value "never
+// expire", so the two cannot share one multiplication.
+func wsReadTimeout(sec int) time.Duration {
+	switch {
+	case sec == 0:
+		return 0
+	case sec < 0:
+		return -1
+	default:
+		return time.Duration(sec) * time.Second
+	}
 }
 
 // stopServer shuts one adapter down.

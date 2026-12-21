@@ -63,6 +63,9 @@ type WSConfig struct {
 	AccessToken string
 	Role        string
 	MaxPayload  int64
+	// ReadTimeoutSec is the idle window in seconds. Zero keeps the transport
+	// default; a negative value disables the read deadline.
+	ReadTimeoutSec int
 }
 
 type QzoneConfig struct {
@@ -204,13 +207,14 @@ func newInstance(cfg Config, log *obs.Logger) (*instance, error) {
 		inst.ws = transport.NewWS(transport.WSConfig{
 			Host: cfg.WS.Host, Port: cfg.WS.Port, Path: cfg.WS.Path,
 			AccessToken: cfg.WS.AccessToken, Role: cfg.WS.Role, MaxPayload: cfg.WS.MaxPayload,
+			ReadTimeout: wsReadTimeout(cfg.WS.ReadTimeoutSec),
 		}, inst.eng, inst.log)
 		inst.servers = append(inst.servers, &serverEntry{
 			spec: ui.ServerSpec{
 				ID: "ws", Kind: "ws-server", Enabled: true, Role: cfg.WS.Role,
 				Host: cfg.WS.Host, Port: cfg.WS.Port, Path: cfg.WS.Path,
 				Token: cfg.WS.AccessToken, MaxPayload: cfg.WS.MaxPayload, Name: "onebot-ws",
-				MessageFormat: cfg.MessageFormat,
+				MessageFormat: cfg.MessageFormat, ReadTimeoutSec: cfg.WS.ReadTimeoutSec,
 			},
 			status: "stopped", ws: inst.ws,
 		})
@@ -232,6 +236,7 @@ func newInstance(cfg Config, log *obs.Logger) (*instance, error) {
 				RetrySecond: extra.RetrySecond, MessageFormat: extra.MessageFormat,
 				Report: extra.Report, ReportURL: extra.ReportURL,
 				MaxPayload: extra.MaxPayload, MaxBody: extra.MaxBody,
+				ReadTimeoutSec: extra.ReadTimeoutSec,
 			},
 			status: "stopped",
 		})

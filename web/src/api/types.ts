@@ -88,6 +88,9 @@ export type ServerSpec = {
   reportUrl: string;
   maxPayload: number;
   maxBody: number;
+  // Idle window of a ws entry, in seconds: 0 keeps the default, negative
+  // disables the read deadline.
+  readTimeoutSec: number;
 };
 
 export type ServerView = ServerSpec & {

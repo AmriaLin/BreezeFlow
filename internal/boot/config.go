@@ -83,6 +83,10 @@ type OneBotWS struct {
 	AccessToken string `json:"accessToken"`
 	Role        string `json:"role"`
 	MaxPayload  int64  `json:"maxPayloadBytes"`
+	// ReadTimeoutSec is how long a client may stay silent before the server
+	// closes the socket, in seconds. Zero keeps the built-in 90s; a negative
+	// value disables the read deadline and leaves liveness to the ping ticker.
+	ReadTimeoutSec int `json:"readTimeoutSec"`
 }
 
 // ServerConfig is one adapter endpoint. The list form lets a user add several
@@ -107,6 +111,9 @@ type ServerConfig struct {
 	ReportURL     string `json:"reportUrl,omitempty"`
 	MaxPayload    int64  `json:"maxPayloadBytes,omitempty"`
 	MaxBody       int64  `json:"maxBodyBytes,omitempty"`
+	// ReadTimeoutSec is the idle window of a ws-server or ws-client entry, in
+	// seconds. Zero keeps the default; a negative value disables it.
+	ReadTimeoutSec int `json:"readTimeoutSec,omitempty"`
 }
 
 type OneBotConfig struct {

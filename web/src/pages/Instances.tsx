@@ -31,6 +31,7 @@ const blank = (): ServerSpec => ({
   reportUrl: "",
   maxPayload: 1048576,
   maxBody: 4194304,
+  readTimeoutSec: 0,
 });
 
 function statusTone(status: string): "ok" | "bad" | "warn" | "mute" {

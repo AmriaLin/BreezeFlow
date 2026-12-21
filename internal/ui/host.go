@@ -118,6 +118,9 @@ type ServerSpec struct {
 	MessageFormat string `json:"messageFormat"`
 	MaxPayload    int64  `json:"maxPayload"`
 	MaxBody       int64  `json:"maxBody"`
+	// ReadTimeoutSec is the idle window of a ws entry, in seconds. Zero keeps
+	// the default; a negative value disables the read deadline.
+	ReadTimeoutSec int `json:"readTimeoutSec"`
 }
 
 // ServerView is a ServerSpec plus the state the runtime reports for it.

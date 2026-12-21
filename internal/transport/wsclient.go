@@ -8,7 +8,9 @@ package transport
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -61,7 +63,9 @@ func NewWSClient(cfg WSClientConfig, be Backend, log *obs.Logger) *WSClient {
 	if cfg.MaxPayload <= 0 {
 		cfg.MaxPayload = 128 << 20
 	}
-	if cfg.ReadTimeout <= 0 {
+	// Zero keeps the historical 90s window; only a negative value opts out of
+	// the read deadline. See WSConfig.ReadTimeout for the server-side twin.
+	if cfg.ReadTimeout == 0 {
 		cfg.ReadTimeout = 90 * time.Second
 	}
 	if !strings.Contains(cfg.Target, "://") {
@@ -236,7 +240,11 @@ func (w *WSClient) serveConn(ctx context.Context, conn *websocket.Conn) {
 		}()
 	}
 
-	refreshReadDeadline := func() { _ = conn.SetReadDeadline(time.Now().Add(w.readTimeout)) }
+	refreshReadDeadline := func() {
+		if w.readTimeout > 0 {
+			_ = conn.SetReadDeadline(time.Now().Add(w.readTimeout))
+		}
+	}
 	conn.SetPongHandler(func(string) error {
 		refreshReadDeadline()
 		return nil
@@ -249,8 +257,9 @@ func (w *WSClient) serveConn(ctx context.Context, conn *websocket.Conn) {
 		return conn.WriteMessage(websocket.PongMessage, []byte(payload))
 	})
 	refreshReadDeadline()
-	// Outbound ping keepalive: the reverse server closes idle connections.
-	ticker := time.NewTicker(30 * time.Second)
+	// Outbound ping keepalive: the reverse server closes idle connections. The
+	// period follows the read window so a shorter one cannot expire first.
+	ticker := time.NewTicker(keepAliveInterval(w.readTimeout))
 	go func() {
 		defer ticker.Stop()
 		for {
@@ -279,9 +288,7 @@ func (w *WSClient) serveConn(ctx context.Context, conn *websocket.Conn) {
 		}
 		_, raw, err := conn.ReadMessage()
 		if err != nil {
-			if w.log != nil {
-				w.log.Warnf("ws read ended: %v", err)
-			}
+			w.endRead(conn, err)
 			stop()
 			return
 		}
@@ -316,6 +323,26 @@ func (w *WSClient) serveConn(ctx context.Context, conn *websocket.Conn) {
 				_ = write(out)
 			}
 		}(raw)
+	}
+}
+
+// endRead records why the read loop stopped. A deadline expiry becomes a close
+// frame first, so the reverse server sees a reason instead of a bare 1006.
+func (w *WSClient) endRead(conn *websocket.Conn, err error) {
+	var ne net.Error
+	if errors.As(err, &ne) && ne.Timeout() {
+		reason := fmt.Sprintf("read timeout after %s", w.readTimeout)
+		_ = conn.WriteControl(websocket.CloseMessage,
+			websocket.FormatCloseMessage(websocket.CloseGoingAway, reason),
+			time.Now().Add(time.Second))
+		if w.log != nil {
+			w.log.Warnf("closing %s: %s", w.cfg.Target, reason)
+		}
+		return
+	}
+	if w.log != nil && !websocket.IsCloseError(err,
+		websocket.CloseNormalClosure, websocket.CloseGoingAway, websocket.CloseNoStatusReceived) {
+		w.log.Warnf("ws read ended: %v", err)
 	}
 }
 

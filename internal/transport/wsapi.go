@@ -3,6 +3,7 @@ package transport
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -27,7 +28,10 @@ type WSConfig struct {
 	// MessageFormat is this endpoint's render style, since two consumers on the
 	// same runtime may prefer different ones.
 	MessageFormat string
-	ReadTimeout   time.Duration
+	// ReadTimeout is how long a client may stay silent before the socket is
+	// closed. Zero keeps the 90s default; a negative value disables the read
+	// deadline entirely and leaves liveness to the ping ticker.
+	ReadTimeout time.Duration
 }
 
 type WSServer struct {
@@ -54,7 +58,10 @@ func NewWS(cfg WSConfig, be Backend, log *obs.Logger) *WSServer {
 	if cfg.MaxPayload <= 0 {
 		cfg.MaxPayload = 128 << 20
 	}
-	if cfg.ReadTimeout <= 0 {
+	// Zero means "unset", not "instant": the historical 90s window stands
+	// unless the operator asks for another value. Only a negative number is an
+	// explicit opt-out, which is why the check is not <= 0 any more.
+	if cfg.ReadTimeout == 0 {
 		cfg.ReadTimeout = 90 * time.Second
 	}
 	if log != nil {
@@ -220,7 +227,11 @@ func (w *WSServer) serveConn(conn *websocket.Conn, role string) {
 		}()
 	}
 
-	refreshReadDeadline := func() { _ = conn.SetReadDeadline(time.Now().Add(w.readTimeout)) }
+	refreshReadDeadline := func() {
+		if w.readTimeout > 0 {
+			_ = conn.SetReadDeadline(time.Now().Add(w.readTimeout))
+		}
+	}
 	conn.SetPongHandler(func(string) error {
 		refreshReadDeadline()
 		return nil
@@ -233,7 +244,10 @@ func (w *WSServer) serveConn(conn *websocket.Conn, role string) {
 		return conn.WriteMessage(websocket.PongMessage, []byte(payload))
 	})
 	refreshReadDeadline()
-	ping := time.NewTicker(30 * time.Second)
+	// The ping period follows the read window: a fixed 30s ticker would let a
+	// shorter window expire before the first ping ever leaves, so the operator
+	// would set 20s and still see a 20s drop.
+	ping := time.NewTicker(keepAliveInterval(w.readTimeout))
 	defer ping.Stop()
 	go func() {
 		for {
@@ -258,6 +272,7 @@ func (w *WSServer) serveConn(conn *websocket.Conn, role string) {
 		_, raw, err := conn.ReadMessage()
 		if err != nil {
 			stop()
+			w.endConn(conn, role, err)
 			return
 		}
 		refreshReadDeadline()
@@ -267,6 +282,51 @@ func (w *WSServer) serveConn(conn *websocket.Conn, role string) {
 		}
 		res := w.be.ExecuteJSON(context.Background(), raw)
 		w.reply(write, res)
+	}
+}
+
+// keepAliveInterval derives the outbound ping period from the read window: a
+// third of it leaves room for two lost pongs, and the 30s ceiling preserves the
+// original cadence for the default 90s window. A disabled deadline keeps the
+// 30s ticker, since pings are then the only thing proving the peer alive.
+func keepAliveInterval(readTimeout time.Duration) time.Duration {
+	const maxPing = 30 * time.Second
+	if readTimeout <= 0 {
+		return maxPing
+	}
+	d := readTimeout / 3
+	// A floor is still needed so a nonsensically small window cannot spin the
+	// ticker, but it must stay well under the window itself: a one-second floor
+	// would fire after a 600ms deadline and change nothing.
+	if d < 10*time.Millisecond {
+		d = 10 * time.Millisecond
+	}
+	if d > maxPing {
+		d = maxPing
+	}
+	return d
+}
+
+// endConn records why the read loop stopped. A deadline expiry is turned into a
+// close frame first: without one the client only sees 1006 and cannot tell a
+// timeout from a network fault.
+func (w *WSServer) endConn(conn *websocket.Conn, role string, err error) {
+	var ne net.Error
+	if errors.As(err, &ne) && ne.Timeout() {
+		reason := fmt.Sprintf("read timeout after %s", w.readTimeout)
+		_ = conn.WriteControl(websocket.CloseMessage,
+			websocket.FormatCloseMessage(websocket.CloseGoingAway, reason),
+			time.Now().Add(time.Second))
+		if w.log != nil {
+			w.log.Warnf("closing role=%s: %s", role, reason)
+		}
+		return
+	}
+	// A peer that closed cleanly is not an incident; anything else is worth a
+	// line, because "the socket died" is otherwise invisible in the log.
+	if w.log != nil && !websocket.IsCloseError(err,
+		websocket.CloseNormalClosure, websocket.CloseGoingAway, websocket.CloseNoStatusReceived) {
+		w.log.Warnf("read ended role=%s: %v", role, err)
 	}
 }
 
