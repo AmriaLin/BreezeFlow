@@ -26,6 +26,10 @@ func TestMediaBinDirEnvOverride(t *testing.T) {
 
 func TestFindBinMissingIsNamedError(t *testing.T) {
 	t.Setenv("BREEZEFLOW_MEDIA_BIN", t.TempDir())
+	// findBin falls back to PATH, so a host that happens to have ffmpeg
+	// installed turns this into a false failure. Empty the PATH instead of
+	// assuming the machine is bare.
+	t.Setenv("PATH", t.TempDir())
 	_, err := findBin("ffmpeg")
 	if err == nil || !strings.Contains(err.Error(), "BREEZEFLOW_MEDIA_BIN") {
 		t.Fatalf("want named media-bin error, got %v", err)
@@ -52,6 +56,9 @@ func TestRecordFailsOnBadAudio(t *testing.T) {
 
 func TestVideoFailsWithoutMediaBins(t *testing.T) {
 	t.Setenv("BREEZEFLOW_MEDIA_BIN", t.TempDir())
+	// Same reason as above: the missing-bin path must be reachable on a host
+	// that ships ffmpeg.
+	t.Setenv("PATH", t.TempDir())
 	src := filepath.Join(t.TempDir(), "a.mp4")
 	if err := os.WriteFile(src, []byte("placeholder"), 0o644); err != nil {
 		t.Fatal(err)

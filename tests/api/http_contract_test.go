@@ -19,13 +19,14 @@ import (
 // backend answers every action with a canned result so the HTTP layer can be
 // tested without a QQ client.
 type backend struct {
-	lastRaw  []byte
 	result   model.ActionResult
 	panicked bool
 }
 
 func (b *backend) ExecuteJSON(_ context.Context, raw []byte) model.ActionResult {
-	b.lastRaw = raw
+	// No request is recorded here on purpose: a shared field would be written by
+	// concurrent handlers, which -race flags as a data race even though the
+	// production path never does this.
 	if b.panicked {
 		panic("boom")
 	}
