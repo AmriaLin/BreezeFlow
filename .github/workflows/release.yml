@@ -1,0 +1,126 @@
+name: release
+
+# Builds the three shipped packages and attaches them to a GitHub Release.
+# Linux legs are the verified path (scripts/package.sh); the Windows leg runs
+# scripts/package.ps1 on a real Windows runner and needs a first tag run to be
+# confirmed end to end.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to build and publish (for example v0.3.25)
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  GOFLAGS: -mod=mod
+  TAG: ${{ inputs.tag || github.ref_name }}
+
+jobs:
+  linux:
+    name: linux ${{ matrix.arch }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref_name }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: frontend dependencies
+        working-directory: web
+        run: npm ci --no-audit --no-fund
+      - name: package
+        env:
+          BF_VERSION: ${{ inputs.tag || github.ref_name }}
+          BF_GOOS: linux
+          BF_GOARCH: ${{ matrix.arch }}
+          BF_DIST_ROOT: dist
+        run: |
+          export BF_VERSION="${BF_VERSION#v}"
+          bash scripts/package.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-${{ matrix.arch }}
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  windows:
+    name: windows amd64
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref_name }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: frontend dependencies
+        working-directory: web
+        run: npm ci --no-audit --no-fund
+      - name: media tools
+        shell: pwsh
+        # package.ps1 refuses to ship without ffmpeg/ffprobe and rejects the
+        # chocolatey shims by size, so the real binaries are copied out of the
+        # package directory.
+        run: |
+          choco install ffmpeg -y --no-progress
+          $lib = Join-Path $env:ProgramData "chocolatey\lib\ffmpeg"
+          $ff = Get-ChildItem $lib -Recurse -Filter ffmpeg.exe | Select-Object -First 1
+          $fp = Get-ChildItem $lib -Recurse -Filter ffprobe.exe | Select-Object -First 1
+          if (-not $ff -or -not $fp) { throw "ffmpeg install did not produce real binaries" }
+          New-Item -ItemType Directory -Force -Path build\tools\ffmpeg | Out-Null
+          Copy-Item $ff.FullName build\tools\ffmpeg\ffmpeg.exe -Force
+          Copy-Item $fp.FullName build\tools\ffmpeg\ffprobe.exe -Force
+      - name: package
+        shell: pwsh
+        env:
+          BF_VERSION: ${{ inputs.tag || github.ref_name }}
+        run: |
+          $env:BF_VERSION = $env:BF_VERSION -replace '^v', ''
+          ./scripts/package.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-amd64
+          path: dist/*.zip
+          if-no-files-found: error
+
+  publish:
+    name: publish
+    runs-on: ubuntu-latest
+    needs: [linux, windows]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: create release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$TAG" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "$TAG" \
+            --generate-notes \
+            --verify-tag
