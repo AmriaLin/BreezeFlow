@@ -115,3 +115,5 @@ obrt.json.bak.*
 !/docker/config/.gitkeep
 
 /scripts/obf/
+
+/bin/
