@@ -3,6 +3,8 @@ package uiapi
 import (
 	"io"
 	"net/http"
+
+	"obrt/internal/model"
 )
 
 func (s *Server) handleActionNames(w http.ResponseWriter, r *http.Request) {
@@ -23,7 +25,7 @@ func (s *Server) handleActionNames(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	raw, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	raw, err := io.ReadAll(io.LimitReader(r.Body, model.DefaultHTTPMaxBodyBytes))
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, "read body failed", err.Error())
 		return

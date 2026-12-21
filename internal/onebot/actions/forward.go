@@ -14,8 +14,9 @@ import (
 
 func forwardActions(deps Deps) []def {
 	return []def{
-		forwardAction("send_group_forward_msg", true, deps),
-		forwardAction("send_private_forward_msg", false, deps),
+		forwardAction("send_group_forward_msg", "group", deps),
+		forwardAction("send_private_forward_msg", "private", deps),
+		forwardAction("send_forward_msg", "auto", deps),
 		getForwardAction(deps),
 	}
 }
@@ -174,43 +175,79 @@ func fillForwardMediaURLs(value any, deps Deps, depth int) {
 	}
 }
 
-func forwardAction(name string, group bool, deps Deps) def {
+func forwardAction(name, target string, deps Deps) def {
 	params := []ParamDoc{
-		{Name: "messages", Type: "array", Required: true, Desc: "OneBot forward node array"},
-		{Name: "message_type", Type: "string", Desc: "target type; must match this action"},
+		{Name: "messages", Type: "array", Required: target != "auto", Desc: "OneBot forward node array"},
+		{Name: "message_type", Type: "string", Desc: "target type"},
 		{Name: "source", Type: "string", Desc: "forward card source label"},
 		{Name: "summary", Type: "string", Desc: "forward card summary line"},
 		{Name: "prompt", Type: "string", Desc: "forward card prompt text"},
 		{Name: "news", Type: "array", Desc: "forward card news lines (string or {text})"},
 	}
-	if group {
+	switch target {
+	case "group":
 		params = append([]ParamDoc{{Name: "group_id", Type: "integer", Required: true, Desc: "群号"}}, params...)
-	} else {
+	case "private":
 		params = append([]ParamDoc{{Name: "user_id", Type: "integer", Required: true, Desc: "目标 QQ 号"}}, params...)
+	default:
+		params = append([]ParamDoc{
+			{Name: "group_id", Type: "integer", Desc: "群号 (group target)"},
+			{Name: "user_id", Type: "integer", Desc: "目标 QQ 号 (private target)"},
+		}, params...)
 	}
 	return def{doc: Doc{Name: name, Category: "消息", Summary: "发送合并转发消息", Params: params, Returns: "{ message_id, res_id, forward_id }"}, run: func(ctx context.Context, p map[string]json.RawMessage) model.ActionResult {
 		b := actionkit.New(p)
 		var req model.ForwardRequest
-		if group {
+		messageType, _ := b.Str("message_type")
+		messageType = strings.ToLower(strings.TrimSpace(messageType))
+		if target == "auto" {
+			if _, ok := p["group_id"]; ok {
+				req.GroupID, _ = b.Int("group_id", actionkit.Positive())
+			}
+			if _, ok := p["user_id"]; ok {
+				req.PeerID, _ = b.Int("user_id", actionkit.Positive())
+			}
+			if b.Failed() {
+				return model.Fail(model.RetBadRequest, "%s", b.Error())
+			}
+			if messageType != "" && messageType != "group" && messageType != "private" {
+				return model.Fail(model.RetBadRequest, "message_type: must be group or private")
+			}
+			switch {
+			case messageType == "group":
+				if req.GroupID <= 0 {
+					return model.Fail(model.RetBadRequest, "group_id is required for message_type=group")
+				}
+			case messageType == "private":
+				if req.PeerID <= 0 {
+					return model.Fail(model.RetBadRequest, "user_id is required for message_type=private")
+				}
+			case req.GroupID > 0:
+				req.PeerID = 0
+			case req.PeerID > 0:
+				req.GroupID = 0
+			default:
+				return model.Fail(model.RetBadRequest, "group_id or user_id is required")
+			}
+		} else if target == "group" {
 			req.GroupID, _ = b.Int("group_id", actionkit.Positive())
+			if target == "group" && messageType != "" && messageType != "group" {
+				return model.Fail(model.RetBadRequest, "message_type: must be %q for %s", "group", name)
+			}
 		} else {
 			req.PeerID, _ = b.Int("user_id", actionkit.Positive())
+			if messageType != "" && messageType != "private" {
+				return model.Fail(model.RetBadRequest, "message_type: must be %q for %s", "private", name)
+			}
 		}
-		messageType, _ := b.Str("message_type")
+		if target != "auto" && messageType == "" {
+			// message_type is optional for the dedicated actions.
+		}
 		req.Preview.Source, _ = b.Str("source")
 		req.Preview.Summary, _ = b.Str("summary")
 		req.Preview.Prompt, _ = b.Str("prompt")
 		if b.Failed() {
 			return model.Fail(model.RetBadRequest, "%s", b.Error())
-		}
-		if messageType != "" {
-			want := "private"
-			if group {
-				want = "group"
-			}
-			if strings.TrimSpace(messageType) != want {
-				return model.Fail(model.RetBadRequest, "message_type: must be %q for %s", want, name)
-			}
 		}
 		news, err := forwardNews(p["news"])
 		if err != nil {
@@ -223,7 +260,7 @@ func forwardAction(name string, group bool, deps Deps) def {
 				rawMessages = alias
 			}
 		}
-		nodes, err := parseForwardNodes(rawMessages)
+		nodes, err := parseForwardNodes(rawMessages, deps.SelfID())
 		if err != nil {
 			return model.Fail(model.RetBadRequest, "messages: %v", err)
 		}
@@ -267,65 +304,172 @@ func forwardNews(raw json.RawMessage) ([]string, error) {
 	return out, nil
 }
 
-type forwardNodeRaw struct {
-	Type string                     `json:"type"`
-	Data map[string]json.RawMessage `json:"data"`
-}
-
-func parseForwardNodes(raw json.RawMessage) ([]model.ForwardNode, error) {
-	if len(raw) == 0 || string(raw) == "null" {
+func parseForwardNodes(raw json.RawMessage, selfID int64) ([]model.ForwardNode, error) {
+	if len(raw) == 0 || strings.TrimSpace(string(raw)) == "null" {
 		return nil, fmt.Errorf("is required")
 	}
-	var rows []forwardNodeRaw
+	trimmed := strings.TrimSpace(string(raw))
+	// Some OneBot clients send a JSON string containing the nodes JSON.
+	if strings.HasPrefix(trimmed, `"`) {
+		var inner string
+		if err := json.Unmarshal(raw, &inner); err != nil {
+			return nil, fmt.Errorf("must be an array: %w", err)
+		}
+		inner = strings.TrimSpace(inner)
+		if strings.HasPrefix(inner, "[") || strings.HasPrefix(inner, "{") {
+			return parseForwardNodes(json.RawMessage(inner), selfID)
+		}
+		return nil, fmt.Errorf("must be an array: unsupported string form")
+	}
+	var rows []json.RawMessage
 	if err := json.Unmarshal(raw, &rows); err != nil {
-		return nil, fmt.Errorf("must be an array: %w", err)
+		// Tolerate a single node object in place of a one-element array.
+		if strings.HasPrefix(trimmed, "{") {
+			rows = []json.RawMessage{json.RawMessage(trimmed)}
+		} else {
+			return nil, fmt.Errorf("must be an array: %w", err)
+		}
 	}
 	if len(rows) == 0 || len(rows) > 100 {
 		return nil, fmt.Errorf("must contain 1 to 100 nodes")
 	}
 	out := make([]model.ForwardNode, 0, len(rows))
-	for i, row := range rows {
-		if strings.ToLower(strings.TrimSpace(row.Type)) != "node" {
+	for i, rowRaw := range rows {
+		var row map[string]json.RawMessage
+		if err := json.Unmarshal(rowRaw, &row); err != nil {
+			return nil, fmt.Errorf("node %d: must be an object", i)
+		}
+		rowType := strings.ToLower(stringField(row, "type"))
+		if rowType != "" && rowType != "node" {
 			return nil, fmt.Errorf("node %d: type must be node", i)
 		}
-		id := stringField(row.Data, "id")
-		content, hasContent := row.Data["content"]
-		if id != "" && hasContent {
+		data := row
+		if dataRaw, ok := row["data"]; ok {
+			var m map[string]json.RawMessage
+			if err := json.Unmarshal(dataRaw, &m); err != nil {
+				return nil, fmt.Errorf("node %d: data must be an object", i)
+			}
+			data = m
+		} else if rowType == "node" {
+			// Bare node fields directly in the segment are tolerated too.
+			data = row
+		}
+		if len(data) == 0 {
+			return nil, fmt.Errorf("node %d: data must be an object", i)
+		}
+		id := forwardNodeID(data)
+		content, hasContent := data["content"]
+		if !hasContent {
+			content, hasContent = data["message"]
+		}
+		if id != "" && id != "0" && hasContent {
 			return nil, fmt.Errorf("node %d: id and custom content are mutually exclusive", i)
 		}
-		if id != "" {
+		if id != "" && id != "0" {
 			out = append(out, model.ForwardNode{ID: id})
 			continue
 		}
-		if !hasContent {
+		if !hasContent || strings.TrimSpace(string(content)) == "null" {
 			return nil, fmt.Errorf("node %d: id or content is required", i)
 		}
-		var rawContent []json.RawMessage
-		if err := json.Unmarshal(content, &rawContent); err != nil {
-			return nil, fmt.Errorf("node %d content: must be an array: %w", i, err)
-		}
-		elems := make([]model.Element, 0, len(rawContent))
-		for j, item := range rawContent {
-			parsed, err := msgparse.ParseMessage(item, false)
+		// content/message may be a plain string, one segment object or an array.
+		// Arrays are parsed one segment at a time so unknown segments are
+		// rejected instead of silently dropped.
+		contentTrim := strings.TrimSpace(string(content))
+		var elems []model.Element
+		if strings.HasPrefix(contentTrim, "[") {
+			var rawContent []json.RawMessage
+			if err := json.Unmarshal(content, &rawContent); err != nil {
+				return nil, fmt.Errorf("node %d content: %w", i, err)
+			}
+			if len(rawContent) == 0 {
+				return nil, fmt.Errorf("node %d content: unsupported or empty message segment", i)
+			}
+			for j, item := range rawContent {
+				parsed, err := msgparse.ParseMessage(item, false)
+				if err != nil {
+					return nil, fmt.Errorf("node %d content %d: %w", i, j, err)
+				}
+				if len(parsed) == 0 {
+					return nil, fmt.Errorf("node %d content %d: unsupported or empty message segment", i, j)
+				}
+				elems = append(elems, parsed...)
+			}
+		} else {
+			parsed, err := msgparse.ParseMessage(content, false)
 			if err != nil {
-				return nil, fmt.Errorf("node %d content %d: %w", i, j, err)
+				return nil, fmt.Errorf("node %d content: %w", i, err)
 			}
 			if len(parsed) == 0 {
-				return nil, fmt.Errorf("node %d content %d: unsupported or empty message segment", i, j)
+				return nil, fmt.Errorf("node %d content: unsupported or empty message segment", i)
 			}
-			elems = append(elems, parsed...)
+			elems = parsed
 		}
-		uid, err := numericField(row.Data, "user_id")
+		uid, err := forwardNodeUserID(data, selfID)
 		if err != nil {
 			return nil, fmt.Errorf("node %d user_id: %w", i, err)
 		}
-		nick := stringField(row.Data, "nickname")
-		if uid <= 0 || nick == "" || len(elems) == 0 {
-			return nil, fmt.Errorf("node %d: custom node needs user_id, nickname and content", i)
+		if uid <= 0 {
+			return nil, fmt.Errorf("node %d: user_id/uin is required", i)
+		}
+		nick := stringField(data, "nickname")
+		if nick == "" {
+			nick = stringField(data, "name")
+		}
+		if nick == "" {
+			nick = strconv.FormatInt(uid, 10)
 		}
 		out = append(out, model.ForwardNode{Custom: &model.ForwardCustomNode{UserID: uid, Nickname: nick, Content: elems}})
 	}
 	return out, nil
+}
+
+// forwardNodeID accepts string or numeric id/message_id references.
+func forwardNodeID(data map[string]json.RawMessage) string {
+	for _, key := range []string{"id", "message_id"} {
+		raw, ok := data[key]
+		if !ok {
+			continue
+		}
+		var s string
+		if json.Unmarshal(raw, &s) == nil {
+			s = strings.TrimSpace(s)
+			if s != "" && s != "null" {
+				return s
+			}
+			continue
+		}
+		var n json.Number
+		if json.Unmarshal(raw, &n) == nil {
+			s = strings.TrimSpace(n.String())
+			if s != "" && s != "0" {
+				return s
+			}
+		}
+	}
+	return ""
+}
+
+// forwardNodeUserID reads user_id/uin and defaults missing/zero to self.
+func forwardNodeUserID(data map[string]json.RawMessage, selfID int64) (int64, error) {
+	for _, key := range []string{"user_id", "uin"} {
+		raw, ok := data[key]
+		if !ok {
+			continue
+		}
+		if s := stringField(data, key); s != "" {
+			return strconv.ParseInt(s, 10, 64)
+		}
+		var n int64
+		if json.Unmarshal(raw, &n) == nil {
+			if n > 0 {
+				return n, nil
+			}
+			continue
+		}
+		return 0, fmt.Errorf("must be a number")
+	}
+	return selfID, nil
 }
 
 func stringField(m map[string]json.RawMessage, key string) string {

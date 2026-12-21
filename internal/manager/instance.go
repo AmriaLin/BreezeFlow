@@ -48,6 +48,9 @@ type SourceConfig struct {
 	PID         uint32
 	// ProfileDir is the QQ user-data-dir of this account.
 	ProfileDir string
+	// LoginMode/autoLogin control login after the hook is up.
+	LoginMode string
+	AutoLogin *bool
 }
 
 type HTTPConfig struct {
@@ -431,6 +434,8 @@ func (i *instance) startQQCapture(ctx context.Context) error {
 	lnk.SetQRPage(i.cfg.QRPage)
 	lnk.SetSelfUIN(i.cfg.UIN)
 	lnk.SetSelfIdentity(i.cfg.UIN, i.cfg.Nickname)
+	lnk.SetLoginPolicy(i.cfg.Source.LoginMode, i.cfg.Source.AutoLogin)
+	lnk.SetProfileDir(i.cfg.Source.ProfileDir)
 	lnk.SetIdentitySink(func(id qqsrc.Identity) {
 		if id.UIN <= 0 {
 			return

@@ -95,3 +95,72 @@ func TestForwardActionsRejectInvalidNodes(t *testing.T) {
 		t.Fatal("test fixture invalid")
 	}
 }
+
+func TestForwardCompatibilityNodeShapes(t *testing.T) {
+	deps := &fakeDeps{online: true}
+	r := newRegistry(deps)
+	res := call(t, r, "send_group_forward_msg", map[string]any{
+		"group_id": 30001,
+		"messages": []any{
+			// AstrBot-style alias fields and plain string content.
+			map[string]any{"type": "node", "data": map[string]any{
+				"uin": 10002, "name": "alice", "message": "plain text",
+			}},
+			// Bare node object without type/data wrapper; missing sender defaults to self.
+			map[string]any{
+				"content": []any{map[string]any{"type": "text", "data": map[string]any{"text": "bare"}}},
+			},
+			// Numeric reference id.
+			map[string]any{"type": "node", "data": map[string]any{"message_id": 12345}},
+		},
+	})
+	if res.Retcode != 0 {
+		t.Fatalf("response: %+v", res)
+	}
+	if len(deps.forwarded) != 1 {
+		t.Fatalf("forwarded: %+v", deps.forwarded)
+	}
+	nodes := deps.forwarded[0].Nodes
+	if len(nodes) != 3 {
+		t.Fatalf("nodes: %+v", nodes)
+	}
+	if c := nodes[0].Custom; c == nil || c.UserID != 10002 || c.Nickname != "alice" || len(c.Content) != 1 || c.Content[0].Text != "plain text" {
+		t.Fatalf("alias node: %+v", nodes[0])
+	}
+	if c := nodes[1].Custom; c == nil || c.UserID != 10001 || c.Nickname != "10001" || len(c.Content) != 1 || c.Content[0].Text != "bare" {
+		t.Fatalf("bare node: %+v", nodes[1])
+	}
+	if nodes[2].ID != "12345" {
+		t.Fatalf("numeric reference id: %+v", nodes[2])
+	}
+}
+
+func TestSendForwardMsgRoutesByTarget(t *testing.T) {
+	deps := &fakeDeps{online: true}
+	r := newRegistry(deps)
+	res := call(t, r, "send_forward_msg", map[string]any{
+		"message_type": "private",
+		"user_id":      10002,
+		"message": []any{map[string]any{"type": "node", "data": map[string]any{
+			"user_id": 10001, "nickname": "bot", "content": "hi",
+		}}},
+	})
+	if res.Retcode != 0 {
+		t.Fatalf("private response: %+v", res)
+	}
+	if deps.forwarded[0].PeerID != 10002 || deps.forwarded[0].GroupID != 0 {
+		t.Fatalf("private route: %+v", deps.forwarded[0])
+	}
+	res = call(t, r, "send_forward_msg", map[string]any{
+		"group_id": 30001,
+		"messages": []any{map[string]any{"type": "node", "data": map[string]any{
+			"user_id": 10001, "nickname": "bot", "content": "hi",
+		}}},
+	})
+	if res.Retcode != 0 {
+		t.Fatalf("group response: %+v", res)
+	}
+	if deps.forwarded[1].GroupID != 30001 || deps.forwarded[1].PeerID != 0 {
+		t.Fatalf("group route: %+v", deps.forwarded[1])
+	}
+}

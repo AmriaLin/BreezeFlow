@@ -436,6 +436,26 @@ func sniffExt(b []byte) string {
 		return ".png"
 	case bytes.HasPrefix(b, []byte("GIF8")):
 		return ".gif"
+	case len(b) >= 12 && bytes.HasPrefix(b, []byte("RIFF")) && bytes.Equal(b[8:12], []byte("WEBP")):
+		return ".webp"
+	case len(b) >= 12 && bytes.HasPrefix(b, []byte("RIFF")) && bytes.Equal(b[8:12], []byte("WAVE")):
+		return ".wav"
+	case bytes.HasPrefix(b, []byte("BM")):
+		return ".bmp"
+	case len(b) >= 8 && bytes.Equal(b[4:8], []byte("ftyp")):
+		return ".mp4"
+	case bytes.HasPrefix(b, []byte("\x1a\x45\xdf\xa3")):
+		return ".webm"
+	case bytes.HasPrefix(b, []byte("OggS")):
+		return ".ogg"
+	case bytes.HasPrefix(b, []byte("fLaC")):
+		return ".flac"
+	case bytes.HasPrefix(b, []byte("ID3")), len(b) >= 2 && b[0] == 0xff && (b[1]&0xe0) == 0xe0:
+		return ".mp3"
+	case bytes.HasPrefix(b, []byte("\x02#!SILK_V3")), bytes.HasPrefix(b, []byte("#!SILK_V3")):
+		return ".silk"
+	case len(b) >= 3 && b[0] == 0xff && b[1] == 0xd8 && b[2] == 0xff:
+		return ".jpg"
 	default:
 		return ".jpg"
 	}

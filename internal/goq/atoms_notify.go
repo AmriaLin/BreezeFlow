@@ -44,8 +44,9 @@ type loginState struct {
 
 // notifyAtom holds the deps the notification/presence atoms share.
 type notifyAtom struct {
-	napi  *Engine
-	login *loginState
+	napi     *Engine
+	login    *loginState
+	loginSvc NapiValue
 	// mcache / fillInFlight hold slow read replies (doubt-friend list) served
 	// through the cache+background-fill pattern.
 	mcache       sync.Map
@@ -74,6 +75,8 @@ func registerNotify(actions map[string]Action, eng *Engine, ctx *BootCtx) {
 	actions["loginList"] = a.loginList
 	actions["quickLogin"] = a.quickLogin
 	actions["loginAuto"] = a.loginAuto
+	actions["autoLoginSwitch"] = a.autoLoginSwitch
+	actions["autoLoginSwitchGet"] = a.autoLoginSwitchGet
 	actions["setStatus"] = a.setStatus
 	actions["sendShowInputStatusReq"] = a.sendShowInputStatusReq
 	actions["setLongNick"] = a.setLongNick
@@ -931,9 +934,30 @@ func (a *notifyAtom) groupCodeOf(row map[string]any) string {
 // is injected only by the Windows hook, so on Linux the engine-reachable path
 // is findLoadedWrapper (goq's own require-cache scan, via __goqWrapperFound).
 func (a *notifyAtom) loginService() (NapiValue, error) {
+	if a.loginSvc != 0 {
+		return a.loginSvc, nil
+	}
 	w := findLoadedWrapper(a.napi)
 	if w == 0 {
-		return 0, fmt.Errorf("login service: wrapper not found")
+		// Fall back to the explicit wrapper.node path used by the listener atom.
+		g, gerr := a.napi.GetGlobal()
+		if gerr != nil {
+			return 0, fmt.Errorf("login service: wrapper not found: %v", gerr)
+		}
+		defer release(g)
+		fn, recv, rerr := resolveRequire(a.napi, g)
+		if rerr != nil {
+			return 0, fmt.Errorf("login service: wrapper not found; require: %v", rerr)
+		}
+		base, perr := a.napi.GetWrapperPath()
+		if perr != nil || base == "" {
+			return 0, fmt.Errorf("login service: wrapper not found; wrapper path: %v", perr)
+		}
+		ww, werr := requireWrapperCandidate(a.napi, fn, recv, base)
+		if werr != nil {
+			return 0, fmt.Errorf("login service: wrapper not found; require(wrapper): %v", werr)
+		}
+		w = ww
 	}
 	defer release(w)
 	cls, err := a.napi.GetNamedProperty(w, "NodeIKernelLoginService")
@@ -945,6 +969,10 @@ func (a *notifyAtom) loginService() (NapiValue, error) {
 	if err != nil {
 		return 0, fmt.Errorf("login service: NodeIKernelLoginService.get() failed: %v", err)
 	}
+	if svc == 0 {
+		return 0, fmt.Errorf("login service: NodeIKernelLoginService.get() returned null")
+	}
+	a.loginSvc = svc
 	return svc, nil
 }
 
@@ -1082,22 +1110,32 @@ func (a *notifyAtom) loginList(params json.RawMessage) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	return parseLoginList(raw), nil
+}
+
+// parseLoginList normalizes getLoginList's reply. This build wraps the array
+// under LocalLoginInfoList (capital L); older builds use other keys or a bare
+// array.
+func parseLoginList(raw []byte) []json.RawMessage {
 	if len(raw) == 0 {
-		return []any{}, nil
+		return []json.RawMessage{}
 	}
 	var arr []json.RawMessage
 	if json.Unmarshal(raw, &arr) == nil {
-		return arr, nil
+		return arr
 	}
 	var wrapped map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &wrapped); err == nil {
-		for _, k := range []string{"localLoginInfoList", "loginList", "list", "accounts"} {
+	if json.Unmarshal(raw, &wrapped) == nil {
+		for _, k := range []string{"LocalLoginInfoList", "localLoginInfoList", "loginList", "list", "accounts"} {
 			if sub, ok := wrapped[k]; ok {
-				return sub, nil
+				var out []json.RawMessage
+				if json.Unmarshal(sub, &out) == nil {
+					return out
+				}
 			}
 		}
 	}
-	return []any{}, nil
+	return []json.RawMessage{}
 }
 
 // quickLogin logs in from a remembered session by plain uin.
@@ -1106,23 +1144,26 @@ func (a *notifyAtom) quickLogin(params json.RawMessage) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	uin := a.argString(args, 0)
+	uin := strings.TrimSpace(a.argString(args, 0))
+	if uin == "" {
+		return nil, fmt.Errorf("quickLogin: empty uin")
+	}
 	svc, err := a.loginService()
 	if err != nil {
 		return nil, err
 	}
-	uv, _ := a.str(uin)
-	v, err := a.napi.CallMethod(svc, "quickLoginWithUin", uv)
+	// Build the string argument inside the JS-thread drain scope: passing a
+	// separately pinned primitive risked a null argv and a V8 crash.
+	v, err := a.napi.CallMethodStr(svc, "quickLoginWithUin", uin)
 	if err != nil {
 		return nil, err
 	}
-	r, err := a.awaitReply(v)
-	if err != nil {
+	// Fire-and-forget: awaiting the login promise while holding the shared
+	// bridge stalls other commands; the login listener/session reports success.
+	if v != 0 {
 		release(v)
-		return nil, err
 	}
-	defer release(r)
-	return a.jsonOf(r)
+	return map[string]any{"ok": true, "queued": true, "uin": uin}, nil
 }
 
 // loginAuto turns the client's own auto-login and remember-password switches on
@@ -1152,6 +1193,63 @@ func (a *notifyAtom) loginAuto(params json.RawMessage) (any, error) {
 		}
 	} else {
 		out["rememberErr"] = rerr.Error()
+	}
+	return out, nil
+}
+
+// settingService resolves the session's setting service.
+func (a *notifyAtom) settingService() (NapiValue, error) {
+	return a.service("getSettingService")
+}
+
+// autoLoginSwitch toggles QQ's persistent auto-login switch (the login page
+// checkbox) through NodeIKernelSettingService.setAutoLoginSwitch.
+func (a *notifyAtom) autoLoginSwitch(params json.RawMessage) (any, error) {
+	args, err := a.parseArgs(params)
+	if err != nil {
+		return nil, err
+	}
+	on := a.argBool(args, 0)
+	svc, err := a.settingService()
+	if err != nil {
+		return nil, err
+	}
+	defer release(svc)
+	bv, _ := a.boolVal(on)
+	r, err := a.napi.CallMethod(svc, "setAutoLoginSwitch", bv)
+	if err != nil {
+		return nil, err
+	}
+	if r != 0 {
+		release(r)
+	}
+	return map[string]any{"ok": true, "state": on}, nil
+}
+
+// autoLoginSwitchGet reads the persisted auto-login switch.
+func (a *notifyAtom) autoLoginSwitchGet(params json.RawMessage) (any, error) {
+	svc, err := a.settingService()
+	if err != nil {
+		return nil, err
+	}
+	defer release(svc)
+	v, err := a.napi.CallMethod(svc, "getAutoLoginSwitch")
+	if err != nil {
+		return nil, err
+	}
+	r, err := a.awaitReply(v)
+	if err != nil {
+		release(v)
+		return nil, err
+	}
+	defer release(r)
+	raw, err := a.jsonOf(r)
+	if err != nil {
+		return nil, err
+	}
+	var out any
+	if len(raw) > 0 {
+		_ = json.Unmarshal(raw, &out)
 	}
 	return out, nil
 }

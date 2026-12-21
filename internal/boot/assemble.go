@@ -306,7 +306,7 @@ func managerConfigFor(inst config.InstanceConfig, profileDir, version, cfgPath s
 			ProcessName: inst.Source.ProcessName, DLLPath: inst.Source.DLLPath,
 			PipeName: inst.Source.PipeName, QQPath: inst.Source.QQPath, PID: inst.Source.PID,
 			AutoInject: inst.Source.AutoInject, InjectMode: inst.Source.InjectMode, SessionAddr: inst.Source.SessionAddr,
-			ProfileDir: profileDir,
+			ProfileDir: profileDir, LoginMode: inst.Source.LoginMode, AutoLogin: inst.Source.AutoLogin,
 		},
 		UIN:      inst.Identity.UIN,
 		QRPage:   qrPage,

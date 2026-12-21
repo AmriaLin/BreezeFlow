@@ -7,11 +7,13 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"obrt/internal/model"
 )
 
 // MaxBody bounds one JSON-RPC request. Tool arguments can carry media, so the
 // ceiling matches the OneBot HTTP endpoint rather than a chat-line size.
-const MaxBody = 4 << 20
+const MaxBody = model.DefaultHTTPMaxBodyBytes
 
 // Handler serves MCP over HTTP. POST carries one JSON-RPC message; GET answers
 // the SSE probe clients send before switching to the POST-only mode.

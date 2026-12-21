@@ -198,10 +198,10 @@ func normaliseServer(spec *ui.ServerSpec) {
 		spec.Role = "Universal"
 	}
 	if spec.MaxBody <= 0 {
-		spec.MaxBody = 4 << 20
+		spec.MaxBody = model.DefaultHTTPMaxBodyBytes
 	}
 	if spec.MaxPayload <= 0 {
-		spec.MaxPayload = 128 << 20
+		spec.MaxPayload = model.DefaultWSMaxPayloadBytes
 	}
 	if spec.Name == "" {
 		spec.Name = strings.ToUpper(spec.Kind)

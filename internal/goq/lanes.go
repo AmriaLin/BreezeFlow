@@ -167,6 +167,8 @@ var notifyActions = map[string]bool{
 	"loginList":               true,
 	"quickLogin":              true,
 	"loginAuto":               true,
+	"autoLoginSwitch":         true,
+	"autoLoginSwitchGet":      true,
 	"setStatus":               true,
 	"sendShowInputStatusReq":  true,
 	"setLongNick":             true,

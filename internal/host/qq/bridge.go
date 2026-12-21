@@ -60,8 +60,13 @@ func (c *Call) do(ctx context.Context, out any) error {
 	if c.svc == nil || c.svc.goq == nil {
 		return errGoqUnavailable
 	}
-	uin := c.svc.goqUIN
-	data, err := c.svc.goq.Call(ctx, uin, c.name, c.args)
+	var data json.RawMessage
+	var err error
+	if c.svc.goqPID != 0 {
+		data, err = c.svc.goq.CallPID(ctx, c.svc.goqPID, c.name, c.args)
+	} else {
+		data, err = c.svc.goq.Call(ctx, c.svc.goqUIN, c.name, c.args)
+	}
 	if err != nil {
 		return fmt.Errorf("%s: %w", c.name, err)
 	}

@@ -254,6 +254,10 @@ type qqLink struct {
 	// message instead.
 	cfgUIN  int64
 	cfgNick string
+	// loginMode/autoLogin come from the instance source config.
+	loginMode  string
+	autoLogin  *bool
+	profileDir string
 	// recent holds the newest messages per conversation. A client recalls by the
 	// id it was given, and the service needs the server's id, so the mapping has
 	// to be kept.
@@ -516,6 +520,27 @@ func (l *qqLink) SetSelfUIN(uin int64) {
 	l.mu.Unlock()
 }
 
+// SetProfileDir pins the account profile so pid-based goq routing works before
+// QQ has announced an identity.
+func (l *qqLink) SetProfileDir(dir string) {
+	l.mu.Lock()
+	l.profileDir = dir
+	l.mu.Unlock()
+}
+
+// SetLoginPolicy stores the post-inject login behavior for this instance.
+func (l *qqLink) SetLoginPolicy(mode string, auto *bool) {
+	l.mu.Lock()
+	l.loginMode = mode
+	if auto != nil {
+		v := *auto
+		l.autoLogin = &v
+	} else {
+		l.autoLogin = nil
+	}
+	l.mu.Unlock()
+}
+
 // SetSource supplies the endpoint once the instance has created it.
 //
 // The link is constructed while building the engine, which happens before the
@@ -549,6 +574,14 @@ func (l *qqLink) Run(ctx context.Context, emit func(model.Event)) error {
 	if qsrc, ok := src.(interface{ PID() uint32 }); ok {
 		pid = qsrc.PID()
 	}
+	if pid == 0 {
+		l.mu.Lock()
+		prof := l.profileDir
+		l.mu.Unlock()
+		if prof != "" {
+			pid = qq.MainPIDForProfile(qq.ProcessName(), prof)
+		}
+	}
 	l.mu.Lock()
 	l.attachedPID = pid
 	l.mu.Unlock()
@@ -561,6 +594,11 @@ func (l *qqLink) Run(ctx context.Context, emit func(model.Event)) error {
 	r.OnHello(func(pid uint32, _ int64, _ string) {
 		if pid > 0 {
 			l.SetAttachedPID(pid)
+			l.mu.Lock()
+			if l.svc != nil {
+				l.svc.SetGoqTargetPID(pid)
+			}
+			l.mu.Unlock()
 		}
 	})
 	r.PollDelay(time.Second)
@@ -573,7 +611,16 @@ func (l *qqLink) Run(ctx context.Context, emit func(model.Event)) error {
 	l.svc = qq.NewService(qq.NewRPCFromRoundTripper(r, 0))
 	l.svc.SetLogger(l.log)
 	l.svc.SetGoqUIN(l.cfgUIN)
+	if pid != 0 {
+		l.svc.SetGoqTargetPID(pid)
+	}
+	svc := l.svc
+	loginMode, autoLogin := l.loginMode, l.autoLogin
+	loginUIN := l.cfgUIN
 	l.mu.Unlock()
+	if loginMode != "" || autoLogin != nil {
+		go l.controlLogin(ctx, svc, loginMode, autoLogin, loginUIN, pid)
+	}
 
 	// Give the reader a uid-to-number lookup so a private event carries a real
 	// user_id instead of zero. Failures are remembered: a uid the account cannot

@@ -48,6 +48,7 @@ const (
 	FNGetWrapperPath
 	FNDeleteReference
 	FNAwait
+	FNCallStringUTF8
 	fnCount
 )
 
@@ -183,12 +184,36 @@ func (b *Bridge) setNamedProperty(obj NapiValue, name string, val NapiValue) err
 }
 
 func (b *Bridge) callFunction(recv, fn NapiValue, argv []NapiValue) (NapiValue, error) {
+	if recv == 0 || fn == 0 {
+		return 0, fmt.Errorf("napi: call_function: null receiver or function")
+	}
+	for i, v := range argv {
+		if v == 0 {
+			// Passing a null napi_value makes V8 dereference an empty argv slot.
+			return 0, fmt.Errorf("napi: call_function: null argument %d", i)
+		}
+	}
 	res, err := b.submitOne(FNCallFunction, bridgeArgs{v0: recv, v1: fn, argv: argv})
 	if err != nil {
 		return 0, err
 	}
 	if res.status != NapiOK {
 		return 0, statusErr("call_function", res.status)
+	}
+	return res.value, nil
+}
+
+// callFunctionStr calls fn with one string argument built on the JS thread.
+func (b *Bridge) callFunctionStr(recv, fn NapiValue, arg string) (NapiValue, error) {
+	if recv == 0 || fn == 0 {
+		return 0, fmt.Errorf("napi: call_string: null receiver or function")
+	}
+	res, err := b.submitOne(FNCallStringUTF8, bridgeArgs{v0: recv, v1: fn, str: arg})
+	if err != nil {
+		return 0, err
+	}
+	if res.status != NapiOK {
+		return 0, statusErr("call_string", res.status)
 	}
 	return res.value, nil
 }

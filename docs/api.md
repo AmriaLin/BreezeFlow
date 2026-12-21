@@ -2,7 +2,7 @@
 
 本文件由 `cmd/genapidocs` 从 `internal/onebot/actions` 的动作注册表自动生成，请勿手动编辑。
 
-接口总数：**91**
+接口总数：**92**
 
 ## 分类导航
 
@@ -76,10 +76,11 @@
 | get_msg | message_id(integer, 必填) 消息 ID | 消息事件（去 post_type/self_id，附 real_id） | 获取消息 |
 | get_private_file_url | file_id(string, 必填) 文件 ID<br>user_id(integer, 可选) 私聊对方 QQ 号（可选）<br>file_hash(string, 可选) 文件 hash，缓存未命中时用于向 QQ 查询下载地址 | {"url": http 地址} | 获取私聊文件下载地址 |
 | get_private_msg_history（别名：get_friend_msg_history） | user_id(integer, 必填) QQ 号<br>count(integer, 可选) 条数，默认 20，上限 200<br>message_id(integer, 可选) 锚点消息 ID（可为负）；省略时取最新<br>message_seq(integer, 可选) 锚点消息序号；message_id 未提供时使用<br>reverse_order(boolean, 可选) 仅指定锚点时生效；true 取锚点及更旧消息，false 取锚点及更新消息，默认 true | {"messages": [消息对象...]}（无锚点最新在前；有锚点按时间升序，与实时事件同格式） | 获取私聊历史消息 |
-| send_group_forward_msg | group_id(integer, 必填) 群号<br>messages(array, 必填) OneBot forward node array<br>message_type(string, 可选) target type; must match this action<br>source(string, 可选) forward card source label<br>summary(string, 可选) forward card summary line<br>prompt(string, 可选) forward card prompt text<br>news(array, 可选) forward card news lines (string or {text}) | { message_id, res_id, forward_id } | 发送合并转发消息 |
+| send_forward_msg | group_id(integer, 可选) 群号 (group target)<br>user_id(integer, 可选) 目标 QQ 号 (private target)<br>messages(array, 可选) OneBot forward node array<br>message_type(string, 可选) target type<br>source(string, 可选) forward card source label<br>summary(string, 可选) forward card summary line<br>prompt(string, 可选) forward card prompt text<br>news(array, 可选) forward card news lines (string or {text}) | { message_id, res_id, forward_id } | 发送合并转发消息 |
+| send_group_forward_msg | group_id(integer, 必填) 群号<br>messages(array, 必填) OneBot forward node array<br>message_type(string, 可选) target type<br>source(string, 可选) forward card source label<br>summary(string, 可选) forward card summary line<br>prompt(string, 可选) forward card prompt text<br>news(array, 可选) forward card news lines (string or {text}) | { message_id, res_id, forward_id } | 发送合并转发消息 |
 | send_group_msg | group_id(integer, 必填) 群号<br>message(string\|array, 必填) 消息内容<br>auto_escape(boolean, 可选) 字符串消息是否按纯文本处理 | { message_id } | 发送群消息 |
 | send_msg | message(string\|array, 必填) 消息内容<br>message_type(string, 可选) group/private，可选<br>group_id(integer, 可选) 群号，与 user_id 二选一<br>user_id(integer, 可选) 目标 QQ 号<br>auto_escape(boolean, 可选) 字符串消息是否按纯文本处理 | { message_id } | 发送消息，按 message_type/group_id 自动路由群聊或私聊 |
-| send_private_forward_msg | user_id(integer, 必填) 目标 QQ 号<br>messages(array, 必填) OneBot forward node array<br>message_type(string, 可选) target type; must match this action<br>source(string, 可选) forward card source label<br>summary(string, 可选) forward card summary line<br>prompt(string, 可选) forward card prompt text<br>news(array, 可选) forward card news lines (string or {text}) | { message_id, res_id, forward_id } | 发送合并转发消息 |
+| send_private_forward_msg | user_id(integer, 必填) 目标 QQ 号<br>messages(array, 必填) OneBot forward node array<br>message_type(string, 可选) target type<br>source(string, 可选) forward card source label<br>summary(string, 可选) forward card summary line<br>prompt(string, 可选) forward card prompt text<br>news(array, 可选) forward card news lines (string or {text}) | { message_id, res_id, forward_id } | 发送合并转发消息 |
 | send_private_msg | user_id(integer, 必填) 目标 QQ 号<br>message(string\|array, 必填) 消息内容<br>group_id(integer, 可选) 临时会话来源群，0 表示无<br>auto_escape(boolean, 可选) 字符串消息是否按纯文本处理 | { message_id } | 发送私聊消息 |
 
 ## 用户

@@ -249,6 +249,24 @@ func (w *WSServer) serveConn(conn *websocket.Conn, role string) {
 	var closeOnce sync.Once
 	stop := func() { closeOnce.Do(func() { close(done) }) }
 
+	// Run actions off the reader loop so ping/pong and read deadlines keep
+	// working while a slow media upload is in flight.
+	actionCtx, cancelActions := context.WithCancel(context.Background())
+	type wsAction struct {
+		ctx context.Context
+		raw []byte
+	}
+	actions := make(chan wsAction, 32)
+	go func() {
+		for act := range actions {
+			w.reply(write, w.be.ExecuteJSON(act.ctx, act.raw))
+		}
+	}()
+	defer func() {
+		cancelActions()
+		close(actions)
+	}()
+
 	if role != "Api" {
 		ch, cancel := w.be.SubscribeFormat(256, w.cfg.MessageFormat)
 		defer cancel()
@@ -316,9 +334,12 @@ func (w *WSServer) serveConn(conn *websocket.Conn, role string) {
 			continue
 		}
 		// Re-read the principal binding on every frame; group edits apply at once.
-		ctx := model.WithPrincipal(context.Background(), w.principal())
-		res := w.be.ExecuteJSON(ctx, raw)
-		w.reply(write, res)
+		ctx := model.WithPrincipal(actionCtx, w.principal())
+		select {
+		case actions <- wsAction{ctx: ctx, raw: raw}:
+		case <-done:
+			return
+		}
 	}
 }
 

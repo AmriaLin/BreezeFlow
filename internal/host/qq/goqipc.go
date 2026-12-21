@@ -427,24 +427,40 @@ func (h *goqHub) bind(c *goqConn, uin int64) {
 // used by the account-discovery layer once login.enc reveals the account. It
 // returns the instance id the connection was bound to, or an error when no such
 // pending connection exists.
+func (h *goqHub) connForPID(pid uint32) *goqConn {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for c := range h.conns {
+		c.mu.Lock()
+		p := c.pid
+		c.mu.Unlock()
+		if p == pid {
+			return c
+		}
+	}
+	return nil
+}
+
 func (h *goqHub) BindByPID(pid uint32, uin int64) (string, error) {
 	if uin <= 0 {
 		return "", fmt.Errorf("qq: cannot bind pid %d to uin %d", pid, uin)
 	}
-	h.mu.Lock()
-	var target *goqConn
-	for _, p := range h.pending {
-		if p.pid == pid {
-			target = p
-			break
-		}
-	}
-	h.mu.Unlock()
+	target := h.connForPID(pid)
 	if target == nil {
-		return "", fmt.Errorf("qq: no pending goq connection for pid %d", pid)
+		return "", fmt.Errorf("qq: no goq connection for pid %d", pid)
 	}
 	h.bind(target, uin)
 	return target.boundInstance, nil
+}
+
+// CallPID routes one command to the connection announced by pid.
+func (h *goqHub) CallPID(ctx context.Context, pid uint32, action string, params any) (json.RawMessage, error) {
+	c := h.connForPID(pid)
+	if c == nil {
+		h.logUnavail()
+		return nil, errGoqUnavailable
+	}
+	return h.callConn(ctx, c, action, params)
 }
 
 // BoundInstance reports the instance id a uin is bound to, or "" when unknown.
@@ -660,6 +676,10 @@ func (h *goqHub) Call(ctx context.Context, uin int64, action string, params any)
 		h.logUnavail()
 		return nil, errGoqUnavailable
 	}
+	return h.callConn(ctx, c, action, params)
+}
+
+func (h *goqHub) callConn(ctx context.Context, c *goqConn, action string, params any) (json.RawMessage, error) {
 	id, ch, err := c.send(action, params)
 	if err != nil {
 		h.logUnavail()

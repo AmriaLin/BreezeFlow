@@ -48,10 +48,12 @@ type Service struct {
 	// per call would defeat the point of moving off the file queue.
 	http *http.Client
 	// goq drives the goq IPC channel when enabled; nil means HTTP-only.
-	goq      *goqHub
+	goq *goqHub
 	// goqUIN is the account this service routes goq commands and events to.
 	// It is set once the instance learns its identity; zero means "unbound".
-	goqUIN   int64
+	goqUIN int64
+	// goqPID routes commands by process pid when set (used before login binds).
+	goqPID   uint32
 	bridgeOK bool
 	mu       sync.Mutex
 	uidCache map[string]string
@@ -201,6 +203,12 @@ func (s *Service) SetLogger(l *obs.Logger) {
 // belong to. The qq link sets it once, before the service serves any request.
 func (s *Service) SetGoqUIN(uin int64) {
 	s.goqUIN = uin
+}
+
+// SetGoqTargetPID routes goq commands to one QQ pid instead of by uin. It is
+// required before login because the pending connection has no uin yet.
+func (s *Service) SetGoqTargetPID(pid uint32) {
+	s.goqPID = pid
 }
 
 // SetQQAvatar changes the current account avatar using QQ's profile service.

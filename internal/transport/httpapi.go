@@ -45,7 +45,7 @@ func NewHTTP(cfg HTTPConfig, be Backend, log *obs.Logger) *HTTPServer {
 		cfg.Path = "/"
 	}
 	if cfg.MaxBody <= 0 {
-		cfg.MaxBody = 4 << 20
+		cfg.MaxBody = model.DefaultHTTPMaxBodyBytes
 	}
 	if cfg.InstanceID == "" {
 		cfg.InstanceID = "default"

@@ -58,6 +58,11 @@ type SourceConfig struct {
 	// ProfileDir names the per-account user-data-dir. Empty means the platform
 	// default until account discovery fills it in.
 	ProfileDir string `json:"profileDir,omitempty"`
+	// LoginMode drives login after the hook is up: default leaves QQ alone,
+	// quick logs in as this instance's uin, manual leaves the login window.
+	LoginMode string `json:"loginMode,omitempty"`
+	// AutoLogin persists QQ's own auto-login/remember switch when non-nil.
+	AutoLogin *bool `json:"autoLogin,omitempty"`
 }
 
 type IdentityConfig struct {
@@ -213,17 +218,17 @@ func defaultInstance() InstanceConfig {
 	// fields are present with working defaults.
 	inst := InstanceConfig{ID: "qq", Enabled: true}
 	inst.Source = defaultSource()
-	inst.OneBot.HTTP = OneBotHTTP{Enabled: false, Host: "127.0.0.1", Port: 0, Path: "/", MaxBody: 4 << 20}
+	inst.OneBot.HTTP = OneBotHTTP{Enabled: false, Host: "127.0.0.1", Port: 0, Path: "/", MaxBody: model.DefaultHTTPMaxBodyBytes}
 	inst.OneBot.WS = OneBotWS{Enabled: false, Host: "127.0.0.1", Port: 0, Path: "/", Role: "Universal"}
 	inst.OneBot.MessageFormat = "array"
 	inst.OneBot.ReportSelfMessage = true
 	inst.OneBot.CommandTimeoutMs = 90000
 	inst.Qzone = QzoneConfig{
-		Enabled:           true,
-		RequestTimeoutMs:  15000,
-		CredentialTtlSec:  300,
-		PollEnabled:       false,
-		PollIntervalSec:   60,
+		Enabled:          true,
+		RequestTimeoutMs: 15000,
+		CredentialTtlSec: 300,
+		PollEnabled:      false,
+		PollIntervalSec:  60,
 	}
 	inst.InstanceConcurrency = model.ConcurrencyLimit{Enabled: true, Max: model.DefaultInstanceConcurrency}
 	return inst
@@ -261,7 +266,7 @@ func normalizeInstance(inst *InstanceConfig, index int) {
 		inst.OneBot.HTTP.Path = "/"
 	}
 	if inst.OneBot.HTTP.MaxBody == 0 {
-		inst.OneBot.HTTP.MaxBody = 4 << 20
+		inst.OneBot.HTTP.MaxBody = model.DefaultHTTPMaxBodyBytes
 	}
 	if inst.OneBot.WS.Host == "" {
 		inst.OneBot.WS.Host = "127.0.0.1"
@@ -275,7 +280,7 @@ func normalizeInstance(inst *InstanceConfig, index int) {
 	if inst.OneBot.WS.MaxPayload == 0 {
 		// Voice and image actions arrive as base64 frames, so the ceiling must
 		// cover a whole track, not a chat line.
-		inst.OneBot.WS.MaxPayload = 128 << 20
+		inst.OneBot.WS.MaxPayload = model.DefaultWSMaxPayloadBytes
 	}
 	if inst.OneBot.MessageFormat == "" {
 		inst.OneBot.MessageFormat = "array"

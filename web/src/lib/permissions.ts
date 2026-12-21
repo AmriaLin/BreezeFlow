@@ -128,6 +128,11 @@ export type ServerFormState = Omit<ServerSpec, "rateLimit" | "concurrency"> & {
   concurrencyMax: number;
 };
 
+// Action frames may carry base64 media; keep new servers at the same ceiling
+// as the runtime defaults so large media does not close the connection.
+export const DEFAULT_SERVER_MAX_PAYLOAD = 128 * 1024 * 1024;
+export const DEFAULT_SERVER_MAX_BODY = 128 * 1024 * 1024;
+
 export function blankServerForm(idSuffixPort: number): ServerFormState {
   return {
     id: "",
@@ -145,8 +150,8 @@ export function blankServerForm(idSuffixPort: number): ServerFormState {
     messageFormat: "array",
     report: false,
     reportUrl: "",
-    maxPayload: 1048576,
-    maxBody: 4194304,
+    maxPayload: DEFAULT_SERVER_MAX_PAYLOAD,
+    maxBody: DEFAULT_SERVER_MAX_BODY,
     permissionGroupId: "default",
     instanceId: "",
     rateOverrideOn: false,

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"obrt/internal/manager/permission"
+	"obrt/internal/model"
 	"obrt/internal/obs"
 	"obrt/internal/onebot/actions"
 	"obrt/internal/session"
@@ -269,7 +270,7 @@ func (m *Manager) CreateInstance(spec ui.InstanceSpec) error {
 	if cfg.Source.Kind == "" {
 		cfg.Source.Kind = "tcp"
 	}
-	cfg.HTTP = HTTPConfig{Enabled: true, Host: "127.0.0.1", Port: spec.HTTPPort, Path: "/", MaxBody: 4 << 20, PermissionGroupID: spec.HTTPPermissionGroupID}
+	cfg.HTTP = HTTPConfig{Enabled: true, Host: "127.0.0.1", Port: spec.HTTPPort, Path: "/", MaxBody: model.DefaultHTTPMaxBodyBytes, PermissionGroupID: spec.HTTPPermissionGroupID}
 	cfg.WS = WSConfig{Enabled: true, Host: "127.0.0.1", Port: spec.WSPort, Path: "/", Role: "Universal", PermissionGroupID: spec.WSPermissionGroupID}
 	cfg.StorePath = filepath.Join(m.dataDir, spec.ID+".db")
 	if err := m.add(context.Background(), cfg); err != nil {

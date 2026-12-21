@@ -292,6 +292,25 @@ func (e *Engine) CallMethod(obj NapiValue, method string, argv ...NapiValue) (Na
 	return res, err
 }
 
+// CallFunctionStr calls fn with one string argument created on the JS thread.
+func (e *Engine) CallFunctionStr(recv, fn NapiValue, arg string) (NapiValue, error) {
+	if br := currentBridge(); br != nil {
+		return br.callFunctionStr(recv, fn, arg)
+	}
+	return 0, ErrNoBridge
+}
+
+// CallMethodStr looks up method on obj and calls it with one string argument.
+func (e *Engine) CallMethodStr(obj NapiValue, method, arg string) (NapiValue, error) {
+	fn, err := e.GetNamedProperty(obj, method)
+	if err != nil {
+		return 0, err
+	}
+	res, err := e.CallFunctionStr(obj, fn, arg)
+	release(fn)
+	return res, err
+}
+
 // String builds a JS string value.
 func (e *Engine) String(s string) (NapiValue, error) {
 	if br := currentBridge(); br != nil {
