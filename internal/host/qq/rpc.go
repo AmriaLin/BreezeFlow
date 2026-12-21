@@ -1,5 +1,4 @@
 // Package qq — file-backed RPC into QQ's own JavaScript.
-//
 package qq
 
 import (
@@ -20,7 +19,6 @@ import (
 // bridge installer and therefore every action.
 
 // RoundTripper performs one complete request/response exchange on the hook pipe.
-//
 type RoundTripper interface {
 	RoundTrip(frame []byte) ([]byte, error)
 }
@@ -44,7 +42,11 @@ func ConnectRPC(pid uint32) (*RPC, error) {
 	if err := EnsurePaths(); err != nil {
 		return nil, err
 	}
-	conn, err := DialPipe(fmt.Sprintf("breezeflow24.%d", pid), 1<<20)
+	name, nerr := HookPipeName(pid)
+	if nerr != nil {
+		return nil, nerr
+	}
+	conn, err := DialPipe(name, 1<<20)
 	if err != nil {
 		return nil, err
 	}
@@ -76,7 +78,6 @@ func NewRPCFromRoundTripper(rt RoundTripper, pid uint32) *RPC {
 }
 
 // NewRPCFromConn wraps a connection the caller already owns.
-//
 func NewRPCFromConn(conn session.Conn, pid uint32) *RPC {
 	return &RPC{rt: connRT{conn}, pid: pid}
 }
@@ -180,7 +181,7 @@ func lateArrived(id string) bool {
 	_, ok := lateIDs[id]
 	return ok
 }
-//
+
 // A snippet only runs on QQ's next napi call, so an idle client can take a
 // moment; the poll interval is short because the cost is one pipe round trip.
 func (r *RPC) Wait(id string, timeout time.Duration) (*RPCResult, error) {

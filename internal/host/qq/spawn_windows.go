@@ -47,6 +47,12 @@ func SpawnAndInject(qqPath, dllPath, userDataDir string) (uint32, error) {
 		}
 	}
 	pid := pi.ProcessId
+	if _, err := PrepareHookPipe(pid); err != nil {
+		_ = windows.TerminateProcess(pi.Process, 1)
+		windows.CloseHandle(pi.Thread)
+		windows.CloseHandle(pi.Process)
+		return 0, err
+	}
 	if err := Inject(pid, dllPath); err != nil {
 		_ = windows.TerminateProcess(pi.Process, 1)
 		windows.CloseHandle(pi.Thread)

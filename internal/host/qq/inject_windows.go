@@ -71,6 +71,10 @@ func InjectAttach(pid uint32, dllPath string) error {
 	if err := os.WriteFile(dst, data, 0o600); err != nil {
 		return fmt.Errorf("qq: stage hook module: %w", err)
 	}
+	if _, err := PrepareHookPipe(pid); err != nil {
+		_ = os.Remove(dst)
+		return err
+	}
 	if err := Inject(pid, dst); err != nil {
 		_ = os.Remove(dst)
 		return err

@@ -8,7 +8,7 @@ func defaultSource() SourceConfig {
 	return SourceConfig{
 		Kind: "qq", InjectMode: "auto", ProcessName: "QQ.exe",
 		DLLPath:  `bin\winmm.dll`,
-		PipeName: "breezeflow24",
+		PipeName: "breezeflow",
 		// AutoInject stays false: the panel injects explicitly on request.
 		AutoInject: false, MaxFrameBytes: 1 << 20,
 	}

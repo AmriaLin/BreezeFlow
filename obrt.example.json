@@ -35,7 +35,7 @@
         "injectMode": "auto",
         "processName": "QQ.exe",
         "dllPath": "bin\\winmm.dll",
-        "pipeName": "breezeflow24",
+        "pipeName": "breezeflow",
         "maxFrameBytes": 1048576
       },
       "onebot": {

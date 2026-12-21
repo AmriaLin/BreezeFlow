@@ -10,7 +10,7 @@ func defaultSource() SourceConfig {
 	return SourceConfig{
 		Kind: "qq", InjectMode: "auto", ProcessName: "QQ",
 		DLLPath:    "bin/breeze-linux-" + runtime.GOARCH + ".so",
-		PipeName:   "breezeflow24",
+		PipeName:   "breezeflow",
 		AutoInject: true, MaxFrameBytes: 1 << 20,
 	}
 }

@@ -86,6 +86,9 @@ func New(cfg Config) *Source {
 func (s *Source) Addr() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if name, err := HookPipeName(s.pid); err == nil {
+		return PipePrefix + name
+	}
 	return fmt.Sprintf("%s%s.%d", PipePrefix, s.cfg.PipeName, s.pid)
 }
 
@@ -178,8 +181,8 @@ func (s *Source) Accept(ctx context.Context) (session.Conn, error) {
 		dumpAndLogPID(tr, s.cfg.Log, err.Error(), 0)
 		return nil, err
 	}
-	pipeName := fmt.Sprintf("%s.%d", s.cfg.PipeName, pid)
-	if conn, derr := DialPipe(pipeName, s.cfg.MaxFrameBytes); derr == nil {
+	pipeName, _ := HookPipeName(pid)
+	if conn, derr := s.dialHookPipe(pid); derr == nil {
 		s.mu.Lock()
 		s.pid = pid
 		s.busy = true
@@ -195,7 +198,7 @@ func (s *Source) Accept(ctx context.Context) (session.Conn, error) {
 	// The pipe serves one client. A predecessor that has not finished closing --
 	// a restart, a crash, a killed process -- keeps the only instance busy, so the
 	// dial is retried instead of declaring the session offline.
-	if conn := s.waitPipeConn(ctx, pipeName, 20*time.Second); conn != nil {
+	if conn := s.waitHookPipe(ctx, pid, 20*time.Second); conn != nil {
 		s.mu.Lock()
 		s.pid = pid
 		s.busy = true
@@ -227,7 +230,7 @@ func (s *Source) Accept(ctx context.Context) (session.Conn, error) {
 	if strings.EqualFold(s.cfg.InjectMode, "spawn") || earlyInjectedPID == pid {
 		deadline := time.Now().Add(s.cfg.AttachTimeout)
 		for {
-			conn, derr := DialPipe(pipeName, s.cfg.MaxFrameBytes)
+			conn, derr := s.dialHookPipe(pid)
 			if derr == nil {
 				s.mu.Lock()
 				s.pid = pid
@@ -254,14 +257,14 @@ func (s *Source) Accept(ctx context.Context) (session.Conn, error) {
 	// the pipe that just appeared is the correct recovery path.
 	if s.hookAlreadyLive(pid) {
 		tr.Addf("pid=%d acquired hook pipe while selecting; reconnecting", pid)
-		if conn, derr := DialPipe(pipeName, s.cfg.MaxFrameBytes); derr == nil {
+		if conn, derr := s.dialHookPipe(pid); derr == nil {
 			s.mu.Lock()
 			s.pid = pid
 			s.busy = true
 			s.mu.Unlock()
 			return commitConn(conn), nil
 		}
-		if conn := s.waitPipeConn(ctx, pipeName, 2*time.Second); conn != nil {
+		if conn := s.waitHookPipe(ctx, pid, 2*time.Second); conn != nil {
 			s.mu.Lock()
 			s.pid = pid
 			s.busy = true
@@ -288,11 +291,12 @@ func (s *Source) Accept(ctx context.Context) (session.Conn, error) {
 		return nil, fmt.Errorf("%s: %w", ReasonInjectFail, err)
 	}
 	tr.Addf("LoadLibrary injection completed in %s", time.Since(injectStart).Round(time.Millisecond))
+	pipeName, _ = HookPipeName(pid)
 
 	deadline := time.Now().Add(s.cfg.AttachTimeout)
 	pipeStart := time.Now()
 	for {
-		conn, derr := DialPipe(pipeName, s.cfg.MaxFrameBytes)
+		conn, derr := s.dialHookPipe(pid)
 		if derr == nil {
 			s.mu.Lock()
 			s.pid = pid
@@ -367,8 +371,20 @@ func waitPipeConn(ctx context.Context, d time.Duration, dial func() (session.Con
 //
 // A dial, not a filesystem lookup: os.Stat on a pipe name fails on Windows even
 // when the pipe is there, which made every probe report "no hook".
+func (s *Source) dialHookPipe(pid uint32) (session.Conn, error) {
+	name, err := HookPipeName(pid)
+	if err != nil {
+		return nil, err
+	}
+	return DialPipe(name, s.cfg.MaxFrameBytes)
+}
+
+func (s *Source) waitHookPipe(ctx context.Context, pid uint32, d time.Duration) session.Conn {
+	return waitPipeConn(ctx, d, func() (session.Conn, error) { return s.dialHookPipe(pid) })
+}
+
 func (s *Source) hookAlreadyLive(pid uint32) bool {
-	conn, err := DialPipe(fmt.Sprintf("%s.%d", s.cfg.PipeName, pid), s.cfg.MaxFrameBytes)
+	conn, err := s.dialHookPipe(pid)
 	if err != nil {
 		return false
 	}
@@ -380,7 +396,7 @@ func (s *Source) hookAlreadyLive(pid uint32) bool {
 // single-client pipe, a successful probe that closes is a wasted slot and a
 // race window for the next caller.
 func (s *Source) probeLive(pid uint32) (session.Conn, bool) {
-	conn, err := DialPipe(fmt.Sprintf("%s.%d", s.cfg.PipeName, pid), s.cfg.MaxFrameBytes)
+	conn, err := s.dialHookPipe(pid)
 	if err != nil {
 		return nil, false
 	}

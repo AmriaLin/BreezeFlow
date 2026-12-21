@@ -79,7 +79,7 @@ func TestDefaultInstanceTemplate(t *testing.T) {
 	case "linux":
 		want := SourceConfig{
 			Kind: "qq", InjectMode: "auto", ProcessName: "QQ",
-			DLLPath: "bin/breeze-linux-" + runtime.GOARCH + ".so", PipeName: "breezeflow24",
+			DLLPath: "bin/breeze-linux-" + runtime.GOARCH + ".so", PipeName: "breezeflow",
 			AutoInject: true, MaxFrameBytes: 1 << 20,
 		}
 		if inst.Source != want {
@@ -88,7 +88,7 @@ func TestDefaultInstanceTemplate(t *testing.T) {
 	case "windows":
 		want := SourceConfig{
 			Kind: "qq", InjectMode: "auto", ProcessName: "QQ.exe",
-			DLLPath: `bin\winmm.dll`, PipeName: "breezeflow24",
+			DLLPath: `bin\winmm.dll`, PipeName: "breezeflow",
 			AutoInject: false, MaxFrameBytes: 1 << 20,
 		}
 		if inst.Source != want {
